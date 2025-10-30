@@ -17,16 +17,16 @@ import 'package:flutter/foundation.dart'
 class DefaultFirebaseOptions {
   static FirebaseOptions get currentPlatform {
     if (kIsWeb) {
-      throw UnsupportedError(
-        'DefaultFirebaseOptions have not been configured for web - '
-        'you can reconfigure this by running the FlutterFire CLI again.',
-      );
+      return web;
     }
     switch (defaultTargetPlatform) {
       case TargetPlatform.android:
         return android;
       case TargetPlatform.iOS:
-        return ios;
+        throw UnsupportedError(
+          'DefaultFirebaseOptions have not been configured for ios - '
+          'you can reconfigure this by running the FlutterFire CLI again.',
+        );
       case TargetPlatform.macOS:
         throw UnsupportedError(
           'DefaultFirebaseOptions have not been configured for macos - '
@@ -49,21 +49,21 @@ class DefaultFirebaseOptions {
     }
   }
 
+  static const FirebaseOptions web = FirebaseOptions(
+    apiKey: 'AIzaSyBr702CG5SyQVJTSV93ByFXszQNsUkw7YE',
+    appId: '1:858515029465:web:45e5a486642d94fd84edc8',
+    messagingSenderId: '858515029465',
+    projectId: 'finalauth-52554',
+    authDomain: 'finalauth-52554.firebaseapp.com',
+    storageBucket: 'finalauth-52554.firebasestorage.app',
+    measurementId: 'G-DZCCZB3G2B',
+  );
+
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'AIzaSyBv_oejHNF3-aFGP24tm-yAvTKRLDJstL4',
-    appId: '1:57611062317:android:5218f87f9ed08d8932fca4',
-    messagingSenderId: '57611062317',
-    projectId: 'flutter-firebase-16c27',
-    storageBucket: 'flutter-firebase-16c27.firebasestorage.app',
+    apiKey: 'AIzaSyDPk4noXo1s6wgzLaUpT9YqhJNmmyFq6Mg',
+    appId: '1:858515029465:android:06a1e6bd3f8cbf7784edc8',
+    messagingSenderId: '858515029465',
+    projectId: 'finalauth-52554',
+    storageBucket: 'finalauth-52554.firebasestorage.app',
   );
-
-  static const FirebaseOptions ios = FirebaseOptions(
-    apiKey: 'AIzaSyBgWb-S4BqbwMVCzi0rAexVYEUYLzaWR0E',
-    appId: '1:57611062317:ios:64212fc3599cb43032fca4',
-    messagingSenderId: '57611062317',
-    projectId: 'flutter-firebase-16c27',
-    storageBucket: 'flutter-firebase-16c27.firebasestorage.app',
-    iosBundleId: 'com.example.flutterApplication1',
-  );
-
 }

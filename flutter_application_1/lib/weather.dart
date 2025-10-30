@@ -16,6 +16,9 @@ class _WeatherPageState extends State<WeatherPage> {
   double _temperature = 0;
   String _description = '';
   String _icon = '';
+  List<Map<String, dynamic>> _hourlyForecast = [];
+  bool _isLoading = true;
+  String? _errorMessage;
 
   final String apiKey = '37da1820467b4c7a9b48510b17b8e82c';
 
@@ -26,23 +29,75 @@ class _WeatherPageState extends State<WeatherPage> {
   }
 
   Future<void> fetchWeather() async {
-    try {
-      final url = Uri.parse(
-        'https://api.openweathermap.org/data/2.5/weather?q=$_location&appid=$apiKey&units=metric',
-      );
-      final response = await http.get(url);
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
 
-      if (response.statusCode == 200) {
-        final data = json.decode(response.body);
-        setState(() {
-          _temperature = data['main']['temp'].toDouble();
-          _description = data['weather'][0]['description'];
-          _icon = data['weather'][0]['icon'];
-        });
+    try {
+      final unitParam = _unit == 'C' ? 'metric' : 'imperial';
+      
+      // Fetch current weather
+      final currentUrl = Uri.parse(
+        'https://api.openweathermap.org/data/2.5/weather?q=$_location&appid=$apiKey&units=$unitParam',
+      );
+      final currentResponse = await http.get(currentUrl).timeout(
+        const Duration(seconds: 10),
+        onTimeout: () {
+          throw Exception('Connection timeout');
+        },
+      );
+
+      // Fetch 5-day forecast (includes hourly data)
+      final forecastUrl = Uri.parse(
+        'https://api.openweathermap.org/data/2.5/forecast?q=$_location&appid=$apiKey&units=$unitParam',
+      );
+      final forecastResponse = await http.get(forecastUrl).timeout(
+        const Duration(seconds: 10),
+        onTimeout: () {
+          throw Exception('Connection timeout');
+        },
+      );
+
+      if (currentResponse.statusCode == 200 && forecastResponse.statusCode == 200) {
+        final currentData = json.decode(currentResponse.body);
+        final forecastData = json.decode(forecastResponse.body);
+        
+        if (mounted) {
+          setState(() {
+            _temperature = currentData['main']['temp'].toDouble();
+            _description = currentData['weather'][0]['description'];
+            _icon = currentData['weather'][0]['icon'];
+            
+            // Get next 4 hourly forecasts
+            _hourlyForecast = [];
+            for (int i = 0; i < 4 && i < forecastData['list'].length; i++) {
+              final item = forecastData['list'][i];
+              final dateTime = DateTime.fromMillisecondsSinceEpoch(item['dt'] * 1000);
+              _hourlyForecast.add({
+                'time': '${dateTime.hour.toString().padLeft(2, '0')}:00',
+                'temp': item['main']['temp'].toDouble(),
+                'icon': item['weather'][0]['icon'],
+              });
+            }
+            _isLoading = false;
+          });
+        }
       } else {
-        print('Failed to load weather data');
+        if (mounted) {
+          setState(() {
+            _errorMessage = 'Failed to load weather data (${currentResponse.statusCode})';
+            _isLoading = false;
+          });
+        }
       }
     } catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorMessage = 'Error: ${e.toString()}';
+          _isLoading = false;
+        });
+      }
       print('Error fetching weather: $e');
     }
   }
@@ -67,37 +122,84 @@ class _WeatherPageState extends State<WeatherPage> {
 
   @override
   Widget build(BuildContext context) {
-    // Convert to Fahrenheit if needed
-    double displayTemp = _unit == 'C'
-        ? _temperature
-        : (_temperature * 9 / 5) + 32;
+    // Temperature is already in the correct unit from API
+    double displayTemp = _temperature;
 
     return Scaffold(
       backgroundColor: Colors.grey[900],
-      body: Center(
-        child: SingleChildScrollView(
-          child: Container(
-            margin: const EdgeInsets.symmetric(horizontal: 20),
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: Colors.grey[800],
-              borderRadius: BorderRadius.circular(15),
-              boxShadow: const [
-                BoxShadow(
-                  color: Colors.black54,
-                  blurRadius: 10,
-                  offset: Offset(0, 5),
-                ),
-              ],
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                // Temperature + Location + Settings icon
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+      body: _isLoading
+          ? Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: const [
+                  CircularProgressIndicator(color: Colors.blue),
+                  SizedBox(height: 16),
+                  Text(
+                    'Loading weather data...',
+                    style: TextStyle(color: Colors.white70),
+                  ),
+                ],
+              ),
+            )
+          : _errorMessage != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(
+                          Icons.error_outline,
+                          color: Colors.red,
+                          size: 60,
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          _errorMessage!,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 20),
+                        ElevatedButton.icon(
+                          onPressed: fetchWeather,
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Retry'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.blue,
+                            foregroundColor: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : Center(
+                  child: SingleChildScrollView(
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 20),
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: Colors.grey[800],
+                        borderRadius: BorderRadius.circular(15),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Colors.black54,
+                            blurRadius: 10,
+                            offset: Offset(0, 5),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          // Temperature + Location + Settings icon
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
                     Text(
                       '${displayTemp.toStringAsFixed(1)}°$_unit',
                       style: const TextStyle(
@@ -158,27 +260,44 @@ class _WeatherPageState extends State<WeatherPage> {
                     'https://openweathermap.org/img/wn/$_icon@4x.png',
                     width: 120,
                     height: 120,
+                    errorBuilder: (context, error, stackTrace) {
+                      return const Icon(
+                        Icons.cloud,
+                        size: 100,
+                        color: Colors.yellow,
+                      );
+                    },
                   )
                 else
                   const Icon(Icons.cloud, size: 100, color: Colors.yellow),
 
                 const SizedBox(height: 16),
 
-                // Placeholder hourly widgets
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: const [
-                    WeatherHourWidget(time: '13:00', temp: '23°'),
-                    WeatherHourWidget(time: '14:00', temp: '25°'),
-                    WeatherHourWidget(time: '15:00', temp: '27°'),
-                    WeatherHourWidget(time: '16:00', temp: '28°'),
-                  ],
+                // Real hourly forecast widgets
+                if (_hourlyForecast.isNotEmpty)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: _hourlyForecast.map((forecast) =>
+                      WeatherHourWidget(
+                        time: forecast['time'],
+                        temp: '${forecast['temp'].toStringAsFixed(0)}°$_unit',
+                        icon: forecast['icon'],
+                      )
+                    ).toList(),
+                  )
+                else
+                  const Padding(
+                    padding: EdgeInsets.all(8.0),
+                    child: Text(
+                      'Loading forecast...',
+                      style: TextStyle(color: Colors.white70),
+                    ),
+                  ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -186,16 +305,33 @@ class _WeatherPageState extends State<WeatherPage> {
 class WeatherHourWidget extends StatelessWidget {
   final String time;
   final String temp;
+  final String? icon;
 
-  const WeatherHourWidget({super.key, required this.time, required this.temp});
+  const WeatherHourWidget({
+    super.key, 
+    required this.time, 
+    required this.temp,
+    this.icon,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
-        Text(time, style: const TextStyle(color: Colors.white)),
+        Text(time, style: const TextStyle(color: Colors.white70, fontSize: 12)),
         const SizedBox(height: 4),
-        Text(temp, style: const TextStyle(color: Colors.white)),
+        if (icon != null)
+          Image.network(
+            'https://openweathermap.org/img/wn/$icon.png',
+            width: 32,
+            height: 32,
+            errorBuilder: (context, error, stackTrace) => 
+              const Icon(Icons.cloud, color: Colors.white, size: 20),
+          )
+        else
+          const Icon(Icons.cloud, color: Colors.white, size: 20),
+        const SizedBox(height: 4),
+        Text(temp, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
       ],
     );
   }
