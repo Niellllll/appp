@@ -1,5 +1,8 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_database/firebase_database.dart';
 
 class QuotePage extends StatefulWidget {
   const QuotePage({super.key});
@@ -11,28 +14,28 @@ class QuotePage extends StatefulWidget {
 class _QuotePageState extends State<QuotePage> {
   String _currentQuote = "“I'm not lazy, I'm just on energy-saving mode.”";
 
-  final List<String> motivationalQuotes = [
+  List<String> motivationalQuotes = [
     "“Push yourself, because no one else is going to do it for you.”",
     "“The harder you work for something, the greater you’ll feel when you achieve it.”",
     "“Don’t stop until you’re proud.”",
     "“Success doesn’t come from what you do occasionally, it comes from what you do consistently.”",
   ];
 
-  final List<String> inspirationalQuotes = [
+  List<String> inspirationalQuotes = [
     "“Believe you can and you’re halfway there.”",
     "“Keep your face always toward the sunshine—and shadows will fall behind you.”",
     "“It always seems impossible until it’s done.”",
     "“Start where you are. Use what you have. Do what you can.”",
   ];
 
-  final List<String> funnyQuotes = [
+  List<String> funnyQuotes = [
     "“I’m on a seafood diet. I see food and I eat it.”",
     "“I used to think I was indecisive, but now I’m not too sure.”",
     "“I’m not arguing, I’m just explaining why I’m right.”",
     "“I’m on energy-saving mode — forever.”",
   ];
 
-  final List<String> loveQuotes = [
+  List<String> loveQuotes = [
     "“Love is not what you say. Love is what you do.”",
     "“You are my today and all of my tomorrows.”",
     "“I saw that you were perfect, and so I loved you.”",
@@ -40,8 +43,103 @@ class _QuotePageState extends State<QuotePage> {
   ];
 
   final Random _random = Random();
+  late final FirebaseDatabase _database;
+  late final DatabaseReference _quotesRef;
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _initDatabase();
+  }
+
+  Future<void> _initDatabase() async {
+    _database = FirebaseDatabase.instanceFor(
+      app: Firebase.app(),
+      databaseURL: 'https://finalauth-52554-default-rtdb.firebaseio.com',
+    );
+    _quotesRef = _database.ref('quotes');
+    await _fetchOrSeedQuotes();
+  }
+
+  String _applyPlaceholders(String input, Map<String, String> replacements) {
+    var result = input;
+    replacements.forEach((key, value) {
+      result = result.replaceAll('{{$key}}', value);
+    });
+    return result;
+  }
+
+  Future<void> _seedQuotes() async {
+    final username = FirebaseAuth.instance.currentUser?.displayName ?? 'Friend';
+    final now = DateTime.now();
+    final dateString = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    final replacements = {
+      'username': username,
+      'date': dateString,
+    };
+    final data = {
+      'motivational': motivationalQuotes.map((e) => _applyPlaceholders(e, replacements)).toList(),
+      'inspirational': inspirationalQuotes.map((e) => _applyPlaceholders(e, replacements)).toList(),
+      'funny': funnyQuotes.map((e) => _applyPlaceholders(e, replacements)).toList(),
+      'love': loveQuotes.map((e) => _applyPlaceholders(e, replacements)).toList(),
+    };
+    await _quotesRef.set(data);
+  }
+
+  List<String> _toStringList(Object? value) {
+    if (value is List) {
+      return value.map((e) => e.toString()).toList();
+    }
+    if (value is Map) {
+      return value.values.map((e) => e.toString()).toList();
+    }
+    return [];
+  }
+
+  Future<void> _fetchOrSeedQuotes() async {
+    try {
+      final snapshot = await _quotesRef.get();
+      if (snapshot.exists) {
+        final v = snapshot.value;
+        if (v is Map) {
+          motivationalQuotes = _toStringList(v['motivational']);
+          inspirationalQuotes = _toStringList(v['inspirational']);
+          funnyQuotes = _toStringList(v['funny']);
+          loveQuotes = _toStringList(v['love']);
+        }
+      } else {
+        await _seedQuotes();
+        final after = await _quotesRef.get();
+        if (after.exists) {
+          final v = after.value;
+          if (v is Map) {
+            motivationalQuotes = _toStringList(v['motivational']);
+            inspirationalQuotes = _toStringList(v['inspirational']);
+            funnyQuotes = _toStringList(v['funny']);
+            loveQuotes = _toStringList(v['love']);
+          }
+        }
+      }
+      setState(() {
+        _loading = false;
+      });
+    } catch (e) {
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
 
   void _changeQuote(List<String> quotes) {
+    if (quotes.isEmpty) {
+      setState(() {
+        _currentQuote = "No quotes available for this category.";
+      });
+      return;
+    }
     setState(() {
       _currentQuote = quotes[_random.nextInt(quotes.length)];
     });
@@ -80,8 +178,20 @@ class _QuotePageState extends State<QuotePage> {
                   ),
                 ),
                 const SizedBox(height: 25),
-
-                // Quote box
+                if (_loading)
+                  const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: CircularProgressIndicator(),
+                  ),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(
+                      _error!,
+                      style: const TextStyle(color: Colors.red),
+                    ),
+                  ),
+                if (!_loading)
                 Container(
                   margin: const EdgeInsets.symmetric(horizontal: 10),
                   padding: const EdgeInsets.all(20),
